@@ -87,3 +87,30 @@ def test_readiness_fails_closed_when_database_is_unavailable(tmp_path: Path) -> 
 
     assert response.status_code == 503
     assert response.json() == {"detail": "database unavailable"}
+
+
+
+def test_internal_cron_is_safe_noop_until_canvas_configured(tmp_path: Path) -> None:
+    with build_client(tmp_path, api_token="test-api-token") as client:
+        unauthorized = client.get("/api/v1/internal/cron")
+        authorized = client.get(
+            "/api/v1/internal/cron", headers={"X-API-Token": "test-api-token"}
+        )
+
+    assert unauthorized.status_code == 401
+    assert authorized.status_code == 200
+    assert authorized.json() == {"status": "skipped", "reason": "canvas_disabled"}
+
+
+def test_internal_cron_accepts_vercel_cron_secret(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("CRON_SECRET", "test-cron-secret-value")
+    with build_client(tmp_path, api_token="test-api-token") as client:
+        response = client.get(
+            "/api/v1/internal/cron",
+            headers={"Authorization": "Bearer test-cron-secret-value"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "skipped"

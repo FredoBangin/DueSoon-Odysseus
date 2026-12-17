@@ -1,0 +1,1 @@
+{"$schema":"https://openapi.vercel.sh/vercel.json","crons":[{"path":"/api/v1/internal/cron","schedule":"0 12 * * *"}],"functions":{"src/duesoon/api/app.py":{"maxDuration":300}}}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import secrets
 
 from fastapi import Header, HTTPException, Request
@@ -15,6 +16,20 @@ def require_api_token(request: Request, x_api_token: str | None = Header(default
         return
     if x_api_token is None or not secrets.compare_digest(x_api_token, configured.get_secret_value()):
         raise HTTPException(status_code=401, detail="invalid API token")
+
+
+def require_cron_or_api_token(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    x_api_token: str | None = Header(default=None),
+) -> None:
+    """Accept Vercel Cron's Bearer CRON_SECRET or the DueSoon API token."""
+    cron_secret = os.environ.get("CRON_SECRET")
+    if cron_secret and authorization and secrets.compare_digest(
+        authorization, f"Bearer {cron_secret}"
+    ):
+        return
+    require_api_token(request, x_api_token)
 
 
 def require_browser_session(request: Request) -> SessionPrincipal:

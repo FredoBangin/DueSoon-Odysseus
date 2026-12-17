@@ -24,10 +24,22 @@ def create_engine_from_settings(settings: DueSoonSettings) -> Engine:
 
     _prepare_sqlite_parent(settings.database_url)
     is_sqlite = settings.database_url.startswith("sqlite")
+    is_postgres = settings.database_url.startswith("postgresql")
+    # psycopg server-side prepared statements break behind transaction-mode
+    # poolers (e.g. Neon's pooled endpoint); disabling them is safe direct too.
+    connect_args: dict[str, Any] = (
+        {"check_same_thread": False, "timeout": 30.0}
+        if is_sqlite
+        else {"prepare_threshold": None}
+        if is_postgres
+        else {}
+    )
     engine = create_engine(
         settings.database_url,
-        connect_args={"check_same_thread": False, "timeout": 30.0} if is_sqlite else {},
+        connect_args=connect_args,
         pool_pre_ping=True,
+        # Small pool: one container instance, scale-to-zero Postgres.
+        **({} if is_sqlite else {"pool_size": 5, "max_overflow": 5, "pool_recycle": 300}),
     )
 
     if is_sqlite:

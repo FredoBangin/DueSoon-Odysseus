@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
 from src.duesoon import __version__
-from src.duesoon.api.dependencies import require_api_token
+from src.duesoon.api.dependencies import require_api_token, require_cron_or_api_token
 from src.duesoon.api.routes.auth import STATIC as WEB_STATIC, router as auth_router
 from src.duesoon.api.routes.dashboard import router as dashboard_router
 from src.duesoon.api.routes.evidence import router as evidence_router
@@ -217,21 +217,27 @@ def create_app(
             },
         ),
     )
-    runtime_scheduler = reminder_scheduler
-    if (
-        runtime_scheduler is None
-        and runtime_settings.scheduler_enabled
-        and runtime_canvas_sync is not None
-    ):
-        reminder_service = ReminderService(
+    # Built whenever Canvas sync exists so the cron endpoint can run one
+    # sync+reminder cycle on serverless hosts with no in-process scheduler.
+    runtime_reminder_service = (
+        ReminderService(
             runtime_sessions,
             runtime_canvas_sync,
             runtime_notifications,
             settings=runtime_settings,
             academic_updates=runtime_academic_updates,
         )
+        if runtime_canvas_sync is not None
+        else None
+    )
+    runtime_scheduler = reminder_scheduler
+    if (
+        runtime_scheduler is None
+        and runtime_settings.scheduler_enabled
+        and runtime_reminder_service is not None
+    ):
         runtime_scheduler = ReminderScheduler(
-            reminder_service,
+            runtime_reminder_service,
             interval_seconds=runtime_settings.scheduler_interval_seconds,
             auxiliary_runners=(runtime_google_sync,) if runtime_google_sync else (),
         )
@@ -273,6 +279,7 @@ def create_app(
     application.state.notifications = runtime_notifications
     application.state.academic_updates = runtime_academic_updates
     application.state.reminder_scheduler = runtime_scheduler
+    application.state.reminder_service = runtime_reminder_service
     application.state.auth = runtime_auth
     application.state.briefing = runtime_briefing
     application.state.planning = runtime_planning
@@ -343,6 +350,36 @@ def create_app(
         except CanvasAPIError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         return SyncResponse(**summary.to_dict())
+
+    @application.api_route(
+        "/api/v1/internal/cron",
+        methods=["GET", "POST"],
+        tags=["internal"],
+    )
+    def run_cron_cycle(
+        _authorization: None = Depends(require_cron_or_api_token),
+    ) -> dict[str, object]:
+        """One Canvas sync + reminder cycle, for Vercel Cron (daily on Hobby).
+
+        Safe no-op until Canvas is configured, so the cron can be deployed
+        before the Canvas token exists. Reminder sends stay dry-run while
+        DUESOON_DRY_RUN=true.
+        """
+        if (
+            not runtime_settings.canvas_enabled
+            or runtime_reminder_service is None
+        ):
+            return {"status": "skipped", "reason": "canvas_disabled"}
+        try:
+            summary = runtime_reminder_service.run_once()
+        except CanvasAPIError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {
+            "status": "ok",
+            "sent": summary.sent,
+            "suppressed": summary.suppressed,
+            "dry_run": summary.dry_run,
+        }
 
     @application.post(
         "/api/v1/notifications/test",

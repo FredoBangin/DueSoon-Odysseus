@@ -47,6 +47,9 @@ class CanvasClient:
             },
             timeout=settings.canvas_timeout_seconds,
             transport=transport,
+            # Never route the Canvas bearer token through a proxy picked
+            # up from ambient environment variables.
+            trust_env=False,
         )
 
     def close(self) -> None:

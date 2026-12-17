@@ -21,6 +21,7 @@ def test_runtime_requirements_are_foundation_only() -> None:
         "fastapi==0.141.1",
         "httpx==0.28.1",
         "pydantic-settings==2.15.0",
+        "psycopg[binary]==3.3.10",
         "pypdf==6.16.2",
         "SQLAlchemy==2.0.52",
         "tzdata==2026.3",

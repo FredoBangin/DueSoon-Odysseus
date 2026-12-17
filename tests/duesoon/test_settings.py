@@ -9,6 +9,7 @@ from src.duesoon.config.settings import DueSoonSettings
 DUESOON_ENV_VARS = (
     "DUESOON_ENV",
     "DUESOON_DATABASE_URL",
+    "DATABASE_URL",
     "DUESOON_DRY_RUN",
     "DUESOON_SCHEDULER_ENABLED",
     "DUESOON_SCHEDULER_WORKERS",
@@ -175,3 +176,46 @@ def test_production_canvas_requires_https() -> None:
             canvas_base_url="http://canvas.example.test",
             canvas_access_token="canvas-secret",
         )
+
+
+def test_database_url_fallback_and_postgres_driver_normalization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("DUESOON_DATABASE_URL", raising=False)
+    monkeypatch.setenv(
+        "DATABASE_URL", "postgresql://user:pass@host.example.test/db?sslmode=require"
+    )
+
+    settings = DueSoonSettings(_env_file=None)
+
+    assert settings.database_url.startswith("postgresql+psycopg://user:pass@")
+
+
+def test_duesoon_database_url_wins_over_database_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgres://user:pass@host.example.test/db")
+    monkeypatch.setenv("DUESOON_DATABASE_URL", "sqlite:///./data/duesoon.db")
+
+    settings = DueSoonSettings(_env_file=None)
+
+    assert settings.database_url == "sqlite:///./data/duesoon.db"
+
+
+def test_production_vercel_shape_validates_without_canvas_or_scheduler() -> None:
+    settings = DueSoonSettings(
+        _env_file=None,
+        environment="production",
+        database_url="postgresql://user:pass@host.example.test/db",
+        api_token="test-api-token",
+        web_enabled=True,
+        public_origin="https://duesoon.fredoo.dev",
+        owner_password_hash="test-hash",
+        scheduler_enabled=False,
+        ntfy_enabled=False,
+        canvas_enabled=False,
+        dry_run=True,
+    )
+
+    assert settings.public_origin == "https://duesoon.fredoo.dev"
+    assert settings.database_url.startswith("postgresql+psycopg://")

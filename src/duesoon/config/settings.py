@@ -8,7 +8,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,7 +28,13 @@ class DueSoonSettings(BaseSettings):
         default="development",
         validation_alias="DUESOON_ENV",
     )
-    database_url: str = "sqlite:///./data/duesoon.db"
+    # DUESOON_DATABASE_URL wins; plain DATABASE_URL (the name Neon and most
+    # managed-Postgres providers inject) is accepted as a fallback so the
+    # same image runs unchanged on Azure/SQLite and Cloudflare/Neon.
+    database_url: str = Field(
+        default="sqlite:///./data/duesoon.db",
+        validation_alias=AliasChoices("DUESOON_DATABASE_URL", "DATABASE_URL"),
+    )
     dry_run: bool = True
     scheduler_enabled: bool = False
     scheduler_workers: int = Field(default=1, ge=1)
@@ -68,6 +74,14 @@ class DueSoonSettings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_runtime_invariants(self) -> "DueSoonSettings":
+        # Managed Postgres providers hand out postgres:// or postgresql://
+        # URLs; SQLAlchemy needs the psycopg driver named explicitly.
+        for prefix in ("postgres://", "postgresql://"):
+            if self.database_url.startswith(prefix):
+                self.database_url = (
+                    "postgresql+psycopg://" + self.database_url[len(prefix):]
+                )
+                break
         if (
             self.scheduler_enabled
             and self.database_url.startswith("sqlite")
