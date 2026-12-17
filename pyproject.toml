@@ -6,4 +6,4 @@ addopts = "--strict-markers"
 # Vercel must serve DueSoon, never the legacy Odysseus root app.py that
 # its FastAPI preset would otherwise auto-detect.
 [tool.vercel]
-entrypoint = "src.duesoon.api.app:app"
+entrypoint = "asgi:app"
